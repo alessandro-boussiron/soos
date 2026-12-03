@@ -186,3 +186,26 @@ Caution when testing: avoid more than two wrong passwords in a row (faillock `de
   the race is inside hyprlock.
 - **Open items:** test the cold-camera mitigation after the reboot; report the dropped early unlock
   to hyprlock upstream; decide on a soos minimum-delay option (needs an ADR).
+
+## 10. Second incident after the reboot (2026-12-03 17:10, different from the race)
+
+The machine was rebooted at 17:00:35. At 17:10:15 the owner reported being stuck at the lock screen
+again. The journal shows a **different** state: hyprlock is *not* stuck in `Authenticating`.
+
+| Time | Event |
+|---|---|
+| 17:10:15.47 | hyprlock acquires the lock normally (`Locking session`, `onLockLocked`) |
+| 17:10:15.66 | `ERR Invalid key down event (stray release event?)` (a key was held across the lock) |
+| 17:10:16.31 | soos: `Face verification reached no consensus` after 28 captures, `verdict=Deny`, reason `MultipleF...` (multiple faces in the frame); hyprlock `Face not recognized`, prompts `Password:` |
+| 17:10:16.9 | `Authenticating` then `pam_unix: authentication failure` (about 0.5 s after the prompt, so an almost immediate submit), `Failed attempts: 1` |
+| 17:10:19.76 | second PAM round: soos `Presentation attack detected; vetoing request` after a single capture; hyprlock back to `Password:` |
+| 17:10:21.7 | placeholder back to `Input Password...`; **no further input event for over a minute** |
+
+State at 17:11: `faillock` shows one failure (service `hyprlock`), so the account is **not locked out**
+(`deny = 3`). hyprlock (PID 22760) is alive and waiting for a password.
+
+Reading: the face path was refused for two ordinary reasons (more than one face detected, then the
+PAD vetoed one frame), and the lock screen is waiting for input. The earlier race is not involved.
+The `stray release event` line and the absence of any later key event suggest the keyboard input
+may not be reaching hyprlock, but this is **not confirmed**. Next: ask whether keys register in the
+password field, and if not, recover from a TTY with `pkill -x -USR1 hyprlock`.
